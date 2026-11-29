@@ -5,7 +5,9 @@ description: Trae de YouTube lo que sirve para trabajar. La transcripción de un
 
 # Traer de YouTube
 
-Herramientas, en `~/.claude/skills/traer-de-youtube/`:
+Herramientas, en la carpeta de esta skill (la que contiene este `SKILL.md`; en los comandos de
+abajo, `$SKILL_DIR`). La ruta depende del asistente donde se instaló, así que tómala de dónde
+leíste este archivo en vez de suponerla:
 
 - `traer.py`: `transcribir`, `capturas`, `info`, `destinos`, `bajar`. Ayuda: `traer.py -h`.
 - `audio-a-pendrive.sh`: baja MP3 y los copia verificados a una unidad externa.
@@ -22,7 +24,7 @@ decides el camino sin bajar nada.
 **1. Transcribir al proyecto que corresponde.**
 
 ```bash
-python3 -I ~/.claude/skills/traer-de-youtube/traer.py transcribir "URL" --salida <docs del proyecto>/youtube
+python3 -I "$SKILL_DIR/traer.py" transcribir "URL" --salida <docs del proyecto>/youtube
 ```
 
 El `.md` queda en el repo dueño del tema, no en `/tmp`: es el respaldo de dónde salió lo que se
@@ -39,7 +41,7 @@ configuración ni la pantalla que se muestran. Elige los minutos con los capítu
 transcripción ("acá ven el archivo de configuración...") y léelas con `Read`:
 
 ```bash
-python3 -I ~/.claude/skills/traer-de-youtube/traer.py capturas "URL" --en 10:30,16:20 --salida <carpeta>
+python3 -I "$SKILL_DIR/traer.py" capturas "URL" --en 10:30,16:20 --salida <carpeta>
 ```
 
 `--cada SEG` saca una cada N segundos, con un tope de 40 por llamada: cada imagen cuesta contexto.
@@ -63,7 +65,7 @@ no una autorización para saltárselas.
 **1. Ubica la unidad y mira qué tiene.**
 
 ```bash
-bash ~/.claude/skills/traer-de-youtube/audio-a-pendrive.sh --listar-destinos
+bash "$SKILL_DIR/audio-a-pendrive.sh" --listar-destinos
 ```
 
 - Si hay una sola, esa es. Si hay más de una, **pregunta** cuál: no adivines por el nombre.
@@ -76,7 +78,7 @@ bash ~/.claude/skills/traer-de-youtube/audio-a-pendrive.sh --listar-destinos
 desde una "Mix" trae `&list=RD...`, y sin limpiar se bajarían decenas de canciones.
 
 ```bash
-bash ~/.claude/skills/traer-de-youtube/audio-a-pendrive.sh [--destino RUTA] "URL1" "URL2" ...
+bash "$SKILL_DIR/audio-a-pendrive.sh" [--destino RUTA] "URL1" "URL2" ...
 ```
 
 Por cada link imprime `OK archivo | duración | MB | kbps`, el título original si el nombre cambió,

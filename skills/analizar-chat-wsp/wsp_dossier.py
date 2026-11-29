@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-wsp-dossier — convierte un export de WhatsApp (zip o carpeta) en un dossier
+wsp-dossier: convierte un export de WhatsApp (zip o carpeta) en un dossier
 markdown legible: el chat linealizado con los audios ya transcritos inline y
 las imagenes listadas con su ruta para que el agente las lea directo.
 
@@ -10,7 +10,8 @@ sin costo, sin que el contenido privado salga del Mac.
 Uso:
     python3 wsp_dossier.py "~/Downloads/WhatsApp Chat - Nombre.zip"
     python3 wsp_dossier.py entrada.zip --salida ~/ruta/dossier.md
-    python3 wsp_dossier.py entrada.zip --modelo medium   # mas rapido, menos preciso
+    python3 wsp_dossier.py entrada.zip --modelo medium   # mas rapido, menos preciso (hay que descargarlo)
+    python3 wsp_dossier.py video.mp4                     # un video, GIF o audio suelto
 
 Requisitos: brew install whisper-cpp ffmpeg  +  un modelo ggml en MODELOS_DIR.
 """
@@ -57,6 +58,11 @@ RE_ADJUNTO = re.compile(
     r"|(?P<nombre2>[\w\-. ]+\.\w{2,5})\s*\((?:archivo adjunto|file attached)\)",
     re.IGNORECASE,
 )
+# Links pegados en el chat. El script no los abre: los lista para que el agente
+# los abra uno por uno (un link suele ser el documento, la publicación o el sitio
+# del que habla el chat, y sin abrirlo el análisis queda con huecos).
+RE_URL = re.compile(r"https?://[^\s<>\]\)\"']+", re.IGNORECASE)
+
 # Ruido que WhatsApp inserta y no aporta al analisis
 RUIDO = (
     "los mensajes y las llamadas están cifrados",
@@ -236,7 +242,7 @@ def hoja_de_contactos(video: Path, destino: Path, filas: int = 2, cols: int = 3)
     """Rejilla de fotogramas de un video, para LEERLA con el tool `Read`.
 
     Un video mudo es evidencia visual pura: lo que hay que hacer con él es mirarlo.
-    El script no lo interpreta, igual que con las imágenes — solo lo deja en un formato
+    El script no lo interpreta, igual que con las imágenes: solo lo deja en un formato
     que el agente pueda abrir de una sola vez, en vez de N fotogramas sueltos.
     """
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -313,7 +319,7 @@ def construir_dossier(mensajes: list[Mensaje], carpeta: Path, titulo: str,
     documentos = [m for m in mensajes if m.tipo == "documento"]
 
     L: list[str] = []
-    L.append(f"# Dossier de chat WhatsApp — {titulo}")
+    L.append(f"# Dossier de chat WhatsApp: {titulo}")
     L.append("")
     hablado = conteo["audio"] + conteo["video"]
     # La cabecera describe lo que REALMENTE se transcribió, no lo que venía en el export:
@@ -337,40 +343,56 @@ def construir_dossier(mensajes: list[Mensaje], carpeta: Path, titulo: str,
     L.append(f"- **Participantes:** " + ", ".join(f"{a} ({n})" for a, n in
              sorted(autores.items(), key=lambda kv: -kv[1])))
     L.append("- **Adjuntos:** " + ", ".join(f"{k} {v}" for k, v in conteo.items() if v) or "- **Adjuntos:** ninguno")
+    n_links = sum(len(RE_URL.findall(m.cuerpo)) for m in mensajes if m.tipo == "texto")
+    if n_links:
+        L.append(f"- **Links:** {n_links} (ver sección Links)")
     if mensajes:
         L.append(f"- **Rango:** {mensajes[0].fecha} {mensajes[0].hora} → "
                  f"{mensajes[-1].fecha} {mensajes[-1].hora}")
     L.append("")
 
     if imagenes:
-        L.append("## Imágenes — leerlas con el tool `Read`")
+        L.append("## Imágenes (leerlas con el tool `Read`)")
         L.append("")
         L.append("El script no interpreta imágenes: el agente las ve directo, sin API ni costo.")
         L.append("")
         for m in imagenes:
-            L.append(f"- `{(carpeta / m.adjunto)}` — enviada por {m.autor}, {m.fecha} {m.hora}")
+            L.append(f"- `{(carpeta / m.adjunto)}`: enviada por {m.autor}, {m.fecha} {m.hora}")
         L.append("")
 
     mudos = [m for m in mensajes if m.tipo == "video" and m.mudo and m.hoja]
     if mudos:
-        L.append("## Videos sin narración — mirar los fotogramas con `Read`")
+        L.append("## Videos sin narración (mirar los fotogramas con `Read`)")
         L.append("")
         L.append("Son grabaciones de pantalla sin voz. Transcribirlas no sirve (whisper alucina")
         L.append("sobre el silencio), así que de cada una se extrajo una rejilla de fotogramas.")
         L.append("**Suelen ser la mejor evidencia del chat:** muestran el error tal como ocurrió.")
         L.append("")
         for m in mudos:
-            L.append(f"- `{m.hoja}` — de `{m.adjunto}`, enviado por {m.autor}, {m.fecha} {m.hora}")
+            L.append(f"- `{m.hoja}`: de `{m.adjunto}`, enviado por {m.autor}, {m.fecha} {m.hora}")
+        L.append("")
+
+    links = [(m, u.rstrip(".,;:!?")) for m in mensajes if m.tipo == "texto"
+             for u in RE_URL.findall(m.cuerpo)]
+    if links:
+        L.append("## Links (abrir cada uno antes de analizar)")
+        L.append("")
+        L.append("El script no abre los links. Antes de registrar un pendiente o declarar algo")
+        L.append("como no identificado, abrir cada uno: suelen ser el documento o la página")
+        L.append("de la que habla el chat.")
+        L.append("")
+        for m, u in links:
+            L.append(f"- <{u}> (enviado por {m.autor}, {m.fecha} {m.hora})")
         L.append("")
 
     if documentos:
-        L.append("## Documentos — leerlos con el tool `Read`")
+        L.append("## Documentos (leerlos con el tool `Read`)")
         L.append("")
         L.append("El script no los interpreta: el agente abre PDF, docx y planillas directo.")
         L.append("Una cotización o una ficha técnica adjunta suele traer el dato duro del chat.")
         L.append("")
         for m in documentos:
-            L.append(f"- `{(carpeta / m.adjunto)}` — enviado por {m.autor}, {m.fecha} {m.hora}")
+            L.append(f"- `{(carpeta / m.adjunto)}`: enviado por {m.autor}, {m.fecha} {m.hora}")
         L.append("")
 
     L.append("## Conversación completa")
@@ -420,15 +442,56 @@ def construir_dossier(mensajes: list[Mensaje], carpeta: Path, titulo: str,
     return "\n".join(L) + "\n"
 
 
+# ---------------------------------------------------------- archivo suelto
+
+def archivo_suelto(entrada: Path, salida: Path | None, modelo_nombre: str, idioma: str,
+                   hilos: int) -> None:
+    """Un video, GIF o audio suelto (no un export): mismo criterio que dentro del chat.
+
+    Primero se mide el volumen. Si tiene voz, se transcribe; si es mudo (o es un GIF,
+    que nunca trae audio), se saca la rejilla de fotogramas para mirarla con `Read`.
+    Imprime la transcripción o la ruta de la rejilla, y si se pidió -o la deja en un .md.
+    """
+    requiere("ffmpeg", "brew install ffmpeg")
+    ext = entrada.suffix.lower()
+    es_gif = ext == ".gif"
+    vol = None if es_gif else volumen_medio_db(entrada)
+    mudo = es_gif or vol is None or vol <= UMBRAL_SILENCIO_DB
+    lineas = [f"# {entrada.name}", ""]
+    if mudo:
+        motivo = "GIF" if es_gif else ("sin pista de audio" if vol is None else f"volumen medio {vol:.0f} dB")
+        destino = (salida.parent if salida else entrada.parent) / f"{entrada.stem}-fotogramas.png"
+        hoja = hoja_de_contactos(entrada, destino)
+        log(f"sin narración ({motivo}): rejilla de fotogramas en vez de transcripción")
+        lineas.append(f"> Sin narración ({motivo}). Mirar los fotogramas con `Read`: `{hoja}`"
+                      if hoja else f"> Sin narración ({motivo}) y no se pudo extraer la rejilla.")
+    else:
+        requiere("whisper-cli", "brew install whisper-cpp")
+        log(f"volumen medio {vol:.0f} dB: se transcribe")
+        texto = transcribir(entrada, ruta_modelo(modelo_nombre), idioma, hilos)
+        lineas.append("> Transcripción automática: verifica una cita literal contra el audio.")
+        lineas.append("")
+        lineas.append(texto)
+    md = "\n".join(lineas) + "\n"
+    if salida:
+        salida.parent.mkdir(parents=True, exist_ok=True)
+        salida.write_text(md, encoding="utf-8")
+        print(salida)
+    else:
+        print(md)
+
+
 # --------------------------------------------------------------------- main
 
 def main() -> None:
     ap = argparse.ArgumentParser(
         description="Convierte un export de WhatsApp en un dossier markdown con audios transcritos.")
-    ap.add_argument("entrada", help="ruta al .zip exportado por WhatsApp, o a una carpeta ya extraida")
+    ap.add_argument("entrada", help="ruta al .zip exportado por WhatsApp, a una carpeta ya extraida, "
+                    "o a un video, GIF o audio suelto")
     ap.add_argument("--salida", "-o", help="ruta del .md de salida (default: junto a la entrada)")
     ap.add_argument("--modelo", "-m", default=MODELO_DEFECTO,
-                    help=f"modelo ggml en {MODELOS_DIR} (default: {MODELO_DEFECTO})")
+                    help=f"modelo ggml en {MODELOS_DIR} (default: {MODELO_DEFECTO}; "
+                         "si no está descargado, el error trae el comando para bajarlo)")
     ap.add_argument("--idioma", "-l", default="es", help="idioma del audio (default: es)")
     ap.add_argument("--hilos", "-t", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     ap.add_argument("--sin-audio", action="store_true", help="no transcribir (solo texto y listado)")
@@ -440,6 +503,11 @@ def main() -> None:
     entrada = Path(os.path.expanduser(args.entrada)).resolve()
     if not entrada.exists():
         sys.exit(f"error: no existe '{entrada}'")
+
+    if entrada.is_file() and entrada.suffix.lower() in EXT_VIDEO | EXT_AUDIO | {".gif"}:
+        salida_suelto = Path(os.path.expanduser(args.salida)).resolve() if args.salida else None
+        archivo_suelto(entrada, salida_suelto, args.modelo, args.idioma, args.hilos)
+        return
 
     requiere("ffmpeg", "brew install ffmpeg")
     modelo = Path("/dev/null")
