@@ -63,12 +63,31 @@ El guion recibe `(page, u)`. `page` es la página de Playwright; `u` agrega ritm
 | `u.escribir(selector, texto)` | tecleo con ritmo humano |
 | `u.scroll(px \| selector)` | scroll suave |
 | `u.esperar(selector)` | esperar a que algo aparezca |
-| `u.rotulo(texto)` | rótulo sobreimpreso que nombra lo que se muestra |
+| `u.rotulo(texto)` | caption transitorio (abajo) que explica el paso puntual |
+| `u.escena(texto \| null)` | título de escena, FIJO arriba, hasta el próximo `u.escena(...)` |
 | `u.ocultarTexto('aviso', …)` | esconder banners del entorno de prueba |
 | `u.css(reglas)` | inyectar CSS en la página |
 
 El cursor no existe en una grabación de Playwright, por eso se dibuja uno: sin él, el video
 muestra cosas que cambian sin causa visible.
+
+**`rotulo` vs `escena` (feedback repetido, ya corregido en el código, 2026-09-26).** Un demo con
+más de un caso (p. ej. "cambio el mismo día" vs "cambio al día siguiente") necesita dos capas de
+texto, no una sola:
+- `u.rotulo(texto)` es el **paso puntual** ("se busca el producto de reemplazo"). Desaparece solo.
+  Su duración YA NO es un fijo de 2,6 s: se calcula por tiempo de lectura (~420 ms/palabra, piso
+  2,6 s, techo 6 s), así que un caption largo no desaparece antes de que se alcance a leer. No
+  pases `ms` a mano salvo que quieras forzar una duración distinta a la calculada.
+- `u.escena(texto)` es el **título del caso/escenario que está corriendo** ("Caso B: el cambio se
+  procesa al día siguiente"). Queda fijo arriba, sin desaparecer, hasta el siguiente `u.escena(...)`
+  (o `u.escena(null)` para quitarlo al final). Úsalo al empezar cada escenario distinto del demo,
+  para que quien lo mira nunca pierda de vista "qué estoy viendo ahora" aunque los `rotulo`
+  puntuales ya se hayan borrado.
+
+Regla práctica: si el guion tiene un solo recorrido lineal, `escena` es opcional. Si tiene **dos o
+más casos/escenarios** que se comparan (el patrón más común cuando el demo explica un fix de bug:
+"así se veía el problema" vs "así queda corregido", o "mismo turno" vs "turno distinto"), usa
+`escena` para titular cada uno y no dependas solo de los `rotulo` transitorios.
 
 ## Comandos
 

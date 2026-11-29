@@ -14,7 +14,7 @@
  */
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
-import { mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -186,8 +186,20 @@ const u = {
     }, textos);
     await new Promise((r) => setTimeout(r, 300));
   },
-  /** Rótulo sobreimpreso para nombrar lo que se está mostrando. */
-  async rotulo(texto, { ms = 2600, posicion = 'inferior' } = {}) {
+  /**
+   * Rótulo sobreimpreso para nombrar lo que se está mostrando.
+   *
+   * La duración por defecto se calcula por tiempo de lectura (no un fijo de
+   * 2,6 s): un texto de 12 palabras necesita más pantalla que uno de 3.
+   * Antes de este cambio (feedback repetido del usuario, pedido en varias
+   * sesiones: "los captions... desaparecen muy rápido", "debe ser parte de
+   * la skill") el default fijo dejaba textos largos ilegibles en un video a
+   * velocidad normal. Fórmula: ~420 ms/palabra, piso 2600 ms, techo 6000 ms
+   * (un caption no debe eternizarse si el guion se equivocó de texto).
+   */
+  async rotulo(texto, { ms, posicion = 'inferior' } = {}) {
+    const palabras = texto.trim().split(/\s+/).filter(Boolean).length;
+    const duracion = ms ?? Math.min(6000, Math.max(2600, palabras * 420));
     await page.evaluate(([texto, posicion]) => {
       const d = document.createElement('div');
       d.className = '__rotulo_demo';
@@ -204,7 +216,7 @@ const u = {
       document.documentElement.appendChild(d);
       requestAnimationFrame(() => { d.style.opacity = '1'; });
     }, [texto, posicion]);
-    await dormir(ms);
+    await dormir(duracion);
     await page.evaluate(() => {
       document.querySelectorAll('.__rotulo_demo').forEach((d) => {
         d.style.opacity = '0';
@@ -212,6 +224,35 @@ const u = {
       });
     });
     await dormir(420);
+  },
+  /**
+   * Título de escena: a diferencia de `rotulo` (transitorio), este banner
+   * queda FIJO en pantalla (arriba, discreto) hasta el próximo `u.escena(...)`
+   * o `u.escena(null)` para quitarlo. Sirve para responder en todo momento
+   * "¿qué estoy viendo?" cuando el demo tiene más de un escenario (ej. "Caso
+   * A: cambio el mismo día" vs "Caso B: cambio al día siguiente") — un
+   * `rotulo` puntual no alcanza porque desaparece antes de que termine la
+   * escena completa.
+   */
+  async escena(texto) {
+    await page.evaluate((texto) => {
+      document.querySelectorAll('.__escena_demo').forEach((d) => d.remove());
+      if (!texto) return;
+      const d = document.createElement('div');
+      d.className = '__escena_demo';
+      d.style.cssText = [
+        'position:fixed', 'left:20px', 'top:20px',
+        'background:rgba(123,45,142,.92)', 'color:#fff', 'padding:8px 16px', 'border-radius:8px',
+        'font:700 14px/1.3 Montserrat,system-ui,sans-serif', 'letter-spacing:.3px',
+        'text-transform:uppercase', 'max-width:60%', 'z-index:2147483645',
+        'opacity:0', 'transition:opacity .35s', 'pointer-events:none',
+        'box-shadow:0 6px 18px rgba(0,0,0,.28)',
+      ].join(';');
+      d.textContent = texto;
+      document.documentElement.appendChild(d);
+      requestAnimationFrame(() => { d.style.opacity = '1'; });
+    }, texto);
+    await dormir(300);
   },
 };
 
@@ -239,8 +280,14 @@ await context.close();
 await browser.close();
 
 // Renombrar el .webm que deja Playwright a un nombre estable.
+//
+// Se elige por fecha de modificación, no por orden alfabético: ordenando por nombre,
+// una grabación anterior ya renombrada (por ejemplo `usuarios-escritorio.webm`) gana
+// sobre el temporal recién escrito (`page@<hash>.webm`) y el script termina
+// renombrando el video equivocado. Pasó de verdad: la toma de escritorio quedó
+// publicada como la de móvil.
 const webm = readdirSync(salida).filter((f) => f.endsWith('.webm')).map((f) => path.join(salida, f))
-  .sort((a, b) => a.localeCompare(b)).pop();
+  .sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).pop();
 if (webm) {
   const destino = path.join(salida, `${nombre}-${perfil}.webm`);
   renameSync(webm, destino);
