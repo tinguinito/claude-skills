@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-diagnosticar-disco.py — mide qué ocupa el disco de un Mac y GENERA el script de limpieza.
+diagnosticar-disco.py: mide qué ocupa el disco de un Mac y GENERA el script de limpieza.
 
 POR QUÉ ESTÁN SEPARADOS EL DIAGNÓSTICO Y LA LIMPIEZA
     Medir es seguro y se puede automatizar; borrar es irreversible y no. Este programa NUNCA
@@ -331,7 +331,7 @@ def top_consumidores(n=12):
 def informe(d, tops, cands, excluidos, avisos, dias, conf_origen):
     L = []
     L.append("=" * 72)
-    L.append(f"DIAGNÓSTICO DE DISCO — {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+    L.append(f"DIAGNÓSTICO DE DISCO: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
     L.append("=" * 72)
     if d:
         L.append(f"  {d['total_gb']} GB totales · {d['usado_gb']} GB usados · "
@@ -362,7 +362,7 @@ def informe(d, tops, cands, excluidos, avisos, dias, conf_origen):
         if not grupo:
             continue
         sub = sum(c.bytes for c in grupo if c.accion == "borrar")
-        L.append(f"\n  {titulos.get(cat, cat)} — {humano(sub)}")
+        L.append(f"\n  {titulos.get(cat, cat)}: {humano(sub)}")
         for c in sorted(grupo, key=lambda x: -x.bytes):
             marca = "MOVER " if c.accion == "mover" else ""
             L.append(f"    {humano(c.bytes):>9}  {c.fecha}  {marca}{corto(c.ruta)}")
@@ -464,7 +464,7 @@ def generar_script(d, cands, excluidos, dias, destino: Path):
         sub = sum(c.bytes for c in borrables)
         A("")
         A("# " + "=" * 70)
-        A(f"# {titulos.get(cat, cat.upper())} — {humano(sub)}")
+        A(f"# {titulos.get(cat, cat.upper())}: {humano(sub)}")
         A("# " + "=" * 70)
         for c in grupo:
             A(f"#   {humano(c.bytes):>9}  {c.fecha}  {corto(c.ruta)}")

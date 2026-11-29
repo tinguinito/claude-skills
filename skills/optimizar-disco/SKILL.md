@@ -5,8 +5,10 @@ description: Diagnostica qué ocupa el disco de un Mac y genera un script de lim
 
 # Optimizar el disco de un Mac
 
-Herramienta: `~/.claude/skills/optimizar-disco/diagnosticar-disco.py`
-(ver su `README.md` para el diseño y los límites conocidos).
+Herramienta: `diagnosticar-disco.py`, en la carpeta de esta skill (la que contiene este
+`SKILL.md`; en los comandos de abajo, `$SKILL_DIR`). La ruta depende del asistente donde se
+instaló, así que tómala de dónde leíste este archivo. Ver su `README.md` para el diseño y los
+límites conocidos.
 
 ## El reparto de trabajo: tú diagnosticas, el usuario borra
 
@@ -34,7 +36,7 @@ df -h /System/Volumes/Data
 y avisa que está corriendo:
 
 ```bash
-python3 ~/.claude/skills/optimizar-disco/diagnosticar-disco.py \
+python3 "$SKILL_DIR/diagnosticar-disco.py" \
   --generar ~/limpiar-disco-$(date +%Y%m%d).sh
 ```
 
@@ -51,12 +53,45 @@ algo de varios GB, míralo:
   cliente. Pregunta.
 - **Antes de llamar "basura" a algo desconocido, búscalo:** un `grep -ril <término>` sobre sus repos
   cuesta segundos y evita hacerle explicar al usuario algo que ya está documentado en un repo.
+- **Antes de proponer respaldar algo "sin copia", pregunta de dónde vino.** Un audio, una foto o un
+  documento en Descargas puede ser una copia de algo que ya vive en iCloud (las notas de voz de
+  Apple, las fotos), en el teléfono o en un correo. Proponer subirlo a otro lado es trabajo inútil
+  y obliga al usuario a explicarlo. Si no hay forma de saberlo, pregunta antes de armar el respaldo.
+
+**3b. Descargas, archivo por archivo.** Descargas acumula copias de cosas que ya existen en otro
+lado. Para decidir sin adivinar:
+
+1. Saca el MD5 de cada archivo de Descargas (`md5 -r ~/Downloads/*`).
+2. Compáralo contra los repos y carpetas de trabajo del usuario (`find <raíz> -type f -size +100k
+   -exec md5 -r {} +`) y, si tiene una nube montada o accesible, contra ella.
+3. Lo que tiene un gemelo idéntico en otro lado va al script de limpieza, citando dónde está la
+   copia. Lo que no existe en otro lado se le muestra al usuario para que decida: respaldar (y
+   verificar el MD5 de la copia antes de borrar), conservar o borrar.
+4. Los archivos con claves o credenciales sueltos en Descargas se señalan aparte, sin abrirlos.
+
+**3c. Cuando `df` y el diagnóstico no cuadran.** Si el disco ocupado es mucho mayor que lo que
+suma el diagnóstico, el espacio suele estar donde el programa no mira porque necesita permisos de
+administrador. Revisa estos tres puntos y, si aplican, agrega los comandos **al script** (no los
+ejecutes tú: los corre el usuario con `sudo`):
+
+- **Carpetas de usuario huérfanas en `/Users`.** `ls -la /Users` y compáralo con las cuentas que
+  existen (`dscl . -list /Users | grep -v '^_'`). Una carpeta de una cuenta borrada puede pesar
+  decenas de GB (`sudo du -sh /Users/<carpeta>`). Confirma con el usuario antes de proponerla.
+- **`macOS Install Data`.** Restos de una actualización del sistema en
+  `/System/Volumes/Data/macOS Install Data` (`sudo du -sh` para medirla). Si no hay una
+  actualización en curso, se puede borrar.
+- **Índice de Spotlight sobredimensionado.** `sudo du -sh /System/Volumes/Data/.Spotlight-V100`.
+  Si pesa varias decenas de GB, `sudo mdutil -E /` lo reconstruye desde cero (el sistema queda
+  reindexando un rato y la búsqueda va lenta mientras tanto). Va al script, no se ejecuta desde la
+  sesión.
 
 **4. Reporta con cifras, no con adjetivos.** Un cuadro de qué ocupa cuánto, cuánto libera cada
 bloque, y **qué no se va a tocar y por qué**. Esa última parte es la que genera confianza: muestra
 que hubo verificación, no un borrado a ciegas.
 
-**5. Entrega el script.** En Claude Code:
+**5. Entrega el script.** Copia el nombre del archivo desde el disco (`ls ~/limpiar-*.sh`), no lo
+escribas de memoria: un nombre tipeado a mano ya se entregó mal una vez (un "projects" donde el
+archivo decía "proyectos") y el usuario recibió un comando que no corría. En Claude Code:
 
 ```
 ! bash ~/limpiar-disco-AAAAMMDD.sh
@@ -70,9 +105,19 @@ de nuevo y comprueba que lo que debía preservarse siga ahí.
 
 ## Errores que ya se cometieron (no los repitas)
 
-- **No edites un script mientras corre.** Bash lo lee por bloques guardando un offset de archivo;
-  si cambia de longitud en caliente, el offset apunta a la mitad de otra línea y muere con un error
-  de sintaxis en una línea que ya no existe. Pasó el 25/08/2026.
+- **No edites un script mientras corre, y compruébalo antes de tocarlo.** Bash lo lee por bloques
+  guardando un offset de archivo; si cambia de longitud en caliente, el offset apunta a la mitad de
+  otra línea y muere con un error de sintaxis en una línea que ya no existe. Pasó el 25/08/2026, y
+  la advertencia escrita no bastó: se volvió a editar un script en caliente después. Antes de
+  editar un script ya entregado:
+
+  ```bash
+  pgrep -fl '<nombre-del-script>.sh' || echo "no está corriendo"
+  ```
+
+  Si está corriendo, no lo toques: espera a que termine o escribe un script nuevo con otro nombre.
+  Si no está corriendo, pregunta si ya se corrió (y mira su salida o `df`) antes de cambiarlo: un
+  script que ya se ejecutó no se corrige, se reemplaza por uno nuevo.
 - **No confundas "mover" con "liberar".** Mover archivos dentro del mismo volumen no libera un solo
   byte. Si el usuario quiere ordenar para pasar cosas a un disco externo, dilo explícito.
 - **No reportes espacio liberado sin medirlo con `df`.** Un `du` sobre un directorio recién borrado
