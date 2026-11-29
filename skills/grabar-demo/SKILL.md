@@ -14,14 +14,17 @@ volver a grabar a mano.
 
 ## Flujo
 
-1. **Guion** — copiar `scripts/guion.ejemplo.mjs` a `<repo-del-proyecto>/demos/<nombre>.mjs`
-   y escribir el recorrido con las utilidades de abajo.
-2. **Grabar** — `node <skill>/scripts/grabar.mjs demos/<nombre>.mjs --salida grabaciones`
-   Deja un `.webm` del tamaño exacto del viewport.
-3. **Montar** — `scripts/montar.sh` agrega logos, fundidos y aceleración, y entrega `.mp4`.
-4. **Música** — `scripts/verificar-audio.sh` sobre la pista, y recién después
+1. **Guion:** copiar `scripts/guion.ejemplo.mjs` a `<repo-del-proyecto>/demos/<nombre>.mjs`
+   y escribir el recorrido con las utilidades de abajo. Antes de escribirlo, armar el relato
+   (regla 5): qué dice la placa inicial y qué dice cada caption.
+2. **Grabar:** `node <skill>/scripts/grabar.mjs demos/<nombre>.mjs --salida grabaciones`
+   Deja un `.webm` del tamaño exacto del viewport y un `-marcas.json` con los tiempos de
+   cada escena y rótulo.
+3. **Montar:** `scripts/montar.sh` agrega logos, placa de título, fundidos y aceleración, y
+   entrega `.mp4`.
+4. **Música:** `scripts/verificar-audio.sh` sobre la pista, y recién después
    `scripts/musicalizar.sh`.
-5. **Entregar** — mandar el archivo por `SendUserFile` **y** decir en el chat qué muestra,
+5. **Entregar:** mandar el archivo por `SendUserFile` **y** decir en el chat qué muestra,
    cuánto dura y en qué formato quedó.
 
 ## Reglas que no se saltan
@@ -51,6 +54,14 @@ proporción rara o el logo cortado se detecta en 20 segundos y no después, en e
 cliente. Ojo: un frame que se ve "con franjas" en una vista previa a veces es solo el visor;
 comparar contra las dimensiones reales (`ffprobe`).
 
+**5. Un demo para cliente o redes cuenta una historia.** Abre con una placa que dice de qué
+se trata (`--titulo` de `montar.sh`) y lleva captions continuos, como si alguien relatara lo
+que pasa en pantalla: qué problema se resuelve, qué hace la persona, qué gana. Un recorrido
+con cortes secos y un rótulo suelto por escena se siente como una grabación de prueba, no
+como un producto, y obliga a rehacer el video. Antes de grabar, escribir el relato completo
+(placa y captions en orden) y recién después el guion que lo ilustra. Si el demo tiene
+secciones, cada una abre con su propia placa o con `u.escena(...)`.
+
 ## Utilidades del guion
 
 El guion recibe `(page, u)`. `page` es la página de Playwright; `u` agrega ritmo de demo:
@@ -63,7 +74,7 @@ El guion recibe `(page, u)`. `page` es la página de Playwright; `u` agrega ritm
 | `u.escribir(selector, texto)` | tecleo con ritmo humano |
 | `u.scroll(px \| selector)` | scroll suave |
 | `u.esperar(selector)` | esperar a que algo aparezca |
-| `u.rotulo(texto)` | caption transitorio (abajo) que explica el paso puntual |
+| `u.rotulo(texto, { posicion })` | caption transitorio que explica el paso puntual. Abajo por defecto; `posicion: 'superior'` lo sube cuando tapa el remate de la pantalla o una barra fija de la app |
 | `u.escena(texto \| null)` | título de escena, FIJO arriba, hasta el próximo `u.escena(...)` |
 | `u.ocultarTexto('aviso', …)` | esconder banners del entorno de prueba |
 | `u.css(reglas)` | inyectar CSS en la página |
@@ -71,13 +82,16 @@ El guion recibe `(page, u)`. `page` es la página de Playwright; `u` agrega ritm
 El cursor no existe en una grabación de Playwright, por eso se dibuja uno: sin él, el video
 muestra cosas que cambian sin causa visible.
 
-**`rotulo` vs `escena` (feedback repetido, ya corregido en el código, 2026-09-26).** Un demo con
-más de un caso (p. ej. "cambio el mismo día" vs "cambio al día siguiente") necesita dos capas de
-texto, no una sola:
+**`rotulo` vs `escena`.** Un demo con más de un caso (p. ej. "cambio el mismo día" vs "cambio
+al día siguiente") necesita dos capas de texto, no una sola:
 - `u.rotulo(texto)` es el **paso puntual** ("se busca el producto de reemplazo"). Desaparece solo.
-  Su duración YA NO es un fijo de 2,6 s: se calcula por tiempo de lectura (~420 ms/palabra, piso
-  2,6 s, techo 6 s), así que un caption largo no desaparece antes de que se alcance a leer. No
-  pases `ms` a mano salvo que quieras forzar una duración distinta a la calculada.
+  Su duración se calcula por tiempo de lectura **en el video final**: ~420 ms por palabra, piso
+  2,6 s y techo 6 s, multiplicado por `config.velocidad`. Ese valor tiene que ser el mismo
+  `--speed` que se le pasa a `montar.sh`: si el guion dice 1 y el montaje acelera a 1,6x, un
+  rótulo de 2,6 s queda en 1,6 s de pantalla y no se alcanza a leer (es el caso de los
+  captions "que desaparecen muy rápido"). Para que se lean mejor se alarga el rótulo, no se
+  baja la velocidad del video. No pases `ms` a mano salvo que quieras forzar una duración en
+  crudo (no se multiplica por la velocidad).
 - `u.escena(texto)` es el **título del caso/escenario que está corriendo** ("Caso B: el cambio se
   procesa al día siguiente"). Queda fijo arriba, sin desaparecer, hasta el siguiente `u.escena(...)`
   (o `u.escena(null)` para quitarlo al final). Úsalo al empezar cada escenario distinto del demo,
@@ -92,27 +106,72 @@ más casos/escenarios** que se comparan (el patrón más común cuando el demo e
 ## Comandos
 
 ```bash
-SKILL=~/.claude/skills/grabar-demo
+SKILL=<carpeta de esta skill>   # donde la dejó instalar.sh
 
 # Grabar (escritorio y móvil son dos pasadas del mismo guion)
 node $SKILL/scripts/grabar.mjs demos/panel.mjs --salida grabaciones
 node $SKILL/scripts/grabar.mjs demos/panel.mjs --salida grabaciones --perfil movil
 #   --headed  para verlo correr mientras se ajusta el guion
 
-# Montar: logo del cliente al inicio, el propio al cierre, 1,6x
+# Montar: logo del cliente, placa de título, el logo propio al cierre, 1,6x
 $SKILL/scripts/montar.sh --in grabaciones/panel-escritorio.webm --out demo-escritorio.mp4 \
-  --speed 1.6 --logo-intro assets/logo-cliente.png
+  --speed 1.6 --logo-intro assets/logo-cliente.png --titulo 'Panel de operaciones\nen tiempo real' \
+  --marcas grabaciones/panel-escritorio-marcas.json
 
 # Música (verificar primero)
 $SKILL/scripts/verificar-audio.sh musica.m4a
 $SKILL/scripts/musicalizar.sh demo-escritorio.mp4 demo-final.mp4 musica.m4a 0.32
 ```
 
-`montar.sh` acepta además `--crop W:H:X:Y`, `--desde SEG`, `--hasta SEG`, `--logo-cierre`,
-`--sin-cierre`, `--ancho-intro`, `--ancho-cierre`, `--dur-logo`, `--fondo`, `--fps`.
+Opciones de `montar.sh`:
+
+| Opción | Para qué |
+|---|---|
+| `--speed X` | aceleración; debe coincidir con `config.velocidad` del guion |
+| `--desde SEG` / `--hasta SEG` | recorte en el tiempo de la grabación |
+| `--crop W:H:X:Y` | recorte de imagen (obligatorio si el material viene de captura de pantalla) |
+| `--logo-intro RUTA` / `--ancho-intro PX` | logo del cliente al inicio |
+| `--logo-cierre RUTA` / `--ancho-cierre PX` / `--sin-cierre` | logo de cierre (por defecto `assets/logo-cierre.png`) |
+| `--dur-logo SEG` | duración de cada placa de logo (2,6) |
+| `--titulo TEXTO` | placa de título antes del video; `\n` fuerza un salto de línea |
+| `--dur-titulo SEG` | duración de la placa de título (2,6) |
+| `--titulo-tam PX` | tamaño del texto del título (62) |
+| `--titulo-color COLOR` | color del texto del título (`#222222`) |
+| `--fuente RUTA` | fuente `.ttf`/`.otf`/`.ttc` del título (por defecto, una del sistema) |
+| `--fondo COLOR` | fondo de las placas (`white`) |
+| `--marcas JSON` | escribe `linea-de-tiempo.json` junto al `.mp4` (ver abajo) |
+| `--fps N` | cuadros por segundo (50) |
 
 `--desde` es el que más se usa: casi todo guion empieza con un login o una carga que no
 debe salir en el video. Se graba completo y se recorta en el montaje.
+
+## Marcas y línea de tiempo (locución o subtítulos)
+
+`grabar.mjs` deja junto al `.webm` un `<nombre>-<perfil>-marcas.json` con el inicio y el fin
+de cada `u.escena` y cada `u.rotulo`. Con `--marcas`, `montar.sh` lo traduce a
+`linea-de-tiempo.json`: las mismas marcas en segundos **del video final**, ya descontados el
+recorte, la aceleración y las placas de entrada. Sirve para montar una locución encima o
+generar subtítulos sin medir a ojo.
+
+Sin más, la referencia es el instante en que nace la página (error de unos 0,3 s). Para
+precisión de fotograma, `config.sincronia: true` pinta 1,2 s de negro al empezar; el montaje
+lo ubica con `blackdetect` y avisa con qué `--desde` dejarlo fuera del video.
+
+## Región y marca
+
+- **Región:** el grabador usa por defecto `locale: 'es-CL'` y `timezone: 'America/Santiago'`
+  (fechas, números y hora). Se cambian en el `config` del guion. Chromium se lanza además
+  con `--lang` igual al locale: sin eso, los `<input type="date">` salen en formato de EE. UU.
+  aunque el contexto esté en otro idioma.
+- **Marca:** por defecto todo es neutro (cursor y escena gris oscuro, fuente del sistema,
+  título `#222222`). La identidad propia vive fuera de git, en `assets/` (igual que los
+  logos):
+  - `assets/marca.json` para el grabador: `{ "color": "#1F2937", "acento": "#60A5FA", "fuente": "Inter" }`
+    (`color` pinta cursor y escena, `acento` el pulso del clic, `fuente` el texto en pantalla;
+    `config.marca` en el guion manda sobre el archivo).
+  - `assets/marca.conf` para el montaje, en sintaxis de bash: `COLOR_TIT="#1F2937"`,
+    `FUENTE="$HOME/Library/Fonts/MiFuente-SemiBold.ttf"`, `FONDO="white"`. Las opciones de la
+    línea de comandos mandan sobre él.
 
 ## Cuando la app necesita servicios locales
 
@@ -127,7 +186,7 @@ la skill ya resuelve:
   suscripción vencida. Lo cosmético (banners de estado del entorno) se tapa con
   `u.ocultarTexto()`; lo que es basura en los datos conviene limpiarlo en la base de
   desarrollo antes de grabar, no maquillarlo. Regla: **maquillar el entorno sí, maquillar el
-  producto no** — si el video muestra algo que la app no hace, deja de ser un demo.
+  producto no**: si el video muestra algo que la app no hace, deja de ser un demo.
 
 Y avisa siempre a quien va a usar el video de qué se ocultó: es información que él necesita
 para responder cuando el cliente pregunte.
@@ -149,7 +208,7 @@ barra inferior.
 
 ## Formatos
 
-- **Escritorio / correo a cliente:** viewport 1600×1000 (o el del mock), 1,5x–1,7x de
+- **Escritorio / correo a cliente:** viewport 1600×1000 (o el del mock), 1,5x a 1,7x de
   velocidad, entre 1 y 2 minutos. Más largo que eso no se ve completo.
 - **Móvil / redes:** perfil `movil` (500×990, vertical), 15 a 30 segundos, un solo mensaje.
 - Salida siempre H.264 `yuv420p` con `+faststart`: reproduce en cualquier cliente de correo
@@ -157,12 +216,14 @@ barra inferior.
 
 ## Requisitos
 
-`npx playwright install chromium`, `ffmpeg` y, para la
-verificación de audio, `whisper-cli` con el modelo en `~/.cache/whisper-models/`
+Node 20 o superior, `npm install` y `npx playwright install chromium` en la carpeta de la
+skill, `ffmpeg` y, para la verificación de audio, `whisper-cli` con el modelo en `~/.cache/whisper-models/`
 (configurable con `WHISPER_MODELO`).
 
 ## Precedente
 
 Primer uso real: dos videos del mock de una plataforma enviados a un cliente (escritorio
 1552×992 a 1,6x, y móvil 500×990 de 18 s). Ahí se aprendieron las dos reglas duras de arriba:
-recortar el marco del navegador y verificar la pista antes de usarla.
+recortar el marco del navegador y verificar la pista antes de usarla. La regla del relato y
+el cálculo de los rótulos sobre el video acelerado vinieron después, de demos que hubo que
+rehacer porque los captions pasaban demasiado rápido y el inicio se sentía seco.

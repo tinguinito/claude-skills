@@ -10,6 +10,9 @@ export const config = {
   // viewport: { width: 1552, height: 992 },  // opcional, manda sobre el perfil
   escala: 2,              // deviceScaleFactor: 2 = texto nítido
   tema: 'light',
+  velocidad: 1.6,         // la misma que --speed de montar.sh: los rótulos se calculan para el video final
+  // locale: 'es-CL', timezone: 'America/Santiago',  // valores por defecto, cámbialos a tu región
+  // sincronia: true,     // marcador negro al inicio para una linea-de-tiempo.json exacta
 };
 
 export default async function guion(page, u) {
@@ -24,5 +27,5 @@ export default async function guion(page, u) {
   await u.escribir('input[name="buscar"]', 'informe mensual');
   await u.pausa(800);
 
-  await u.rotulo('Todo el historial en un solo lugar', { ms: 3000 });
+  await u.rotulo('Todo el historial en un solo lugar');
 }

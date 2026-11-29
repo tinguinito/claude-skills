@@ -5,8 +5,14 @@
  * Uso:  node grabar.mjs <guion.mjs> [--salida DIR] [--perfil escritorio|movil] [--headed]
  *
  * El guion es un módulo ES que exporta:
- *   export const config = { nombre, url, perfil?, viewport?, escala? }
+ *   export const config = { nombre, url, perfil?, viewport?, escala?, velocidad?,
+ *                           locale?, timezone?, tema?, sincronia?, marca?, redirigir? }
  *   export default async function guion(page, u) { ... }
+ *
+ * Además del .webm deja <nombre>-<perfil>-marcas.json con el inicio y el fin de cada
+ * escena y rótulo (reloj del sistema, ms). `montar.sh --marcas` lo traduce a
+ * segundos del video final (linea-de-tiempo.json), que sirve para montar una
+ * locución o subtítulos encima.
  *
  * Playwright graba SOLO el viewport: no hay marco de ventana ni barra de URL en el
  * archivo resultante, así que el "localhost:5173" nunca aparece. Esa es la razón
@@ -14,7 +20,8 @@
  */
 import { chromium } from 'playwright';
 import { pathToFileURL } from 'node:url';
-import { mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const args = process.argv.slice(2);
@@ -42,21 +49,64 @@ const perfil = opt('perfil', config.perfil ?? 'escritorio');
 const viewport = (perfilCLI ? PERFILES[perfil] : config.viewport ?? PERFILES[perfil]) ?? PERFILES.escritorio;
 const nombre = config.nombre ?? path.basename(guionPath, '.mjs');
 
+// Velocidad del montaje final (el --speed de montar.sh). Los rótulos calculan su
+// duración para el video YA acelerado: con 1,6x, un rótulo de 2,6 s en crudo dura
+// 1,6 s en pantalla y no se alcanza a leer. Tiene que coincidir con --speed.
+const velocidad = Number(config.velocidad ?? 1) || 1;
+
+// Valores regionales por defecto (español de Chile). Se cambian en el guion con
+// config.locale y config.timezone.
+const locale = config.locale ?? 'es-CL';
+const timezone = config.timezone ?? 'America/Santiago';
+
+// Identidad visual de lo que dibuja el grabador (cursor, rótulo, escena). Por
+// defecto es neutra. Una marca propia va en assets/marca.json (fuera de git, como
+// los logos) o en config.marca del guion, que manda sobre el archivo:
+//   { "color": "#1F2937", "acento": "#60A5FA", "fuente": "Inter" }
+const AQUI = path.dirname(fileURLToPath(import.meta.url));
+let marcaLocal = {};
+const archivoMarca = path.join(AQUI, '..', 'assets', 'marca.json');
+if (existsSync(archivoMarca)) {
+  try { marcaLocal = JSON.parse(readFileSync(archivoMarca, 'utf8')); }
+  catch (e) { console.error(`assets/marca.json no es JSON válido (${e.message}); se usa la marca neutra.`); }
+}
+const marca = { color: '#1F2937', acento: '#60A5FA', fuente: 'system-ui', ...marcaLocal, ...(config.marca ?? {}) };
+const rgba = (hex, a) => {
+  const h = String(hex).replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+const pinturas = {
+  cursor: rgba(marca.color, 0.28), borde: rgba(marca.color, 0.85),
+  pulso: rgba(marca.acento, 0.45), escena: rgba(marca.color, 0.92),
+  fuente: `${marca.fuente},system-ui,sans-serif`,
+};
+
 mkdirSync(salida, { recursive: true });
 
-const browser = await chromium.launch({ headless: !headed });
+// --lang hace falta además del locale del contexto: sin él, Chromium dibuja los
+// <input type="date"> en formato de EE. UU. (10/21/2026) aunque el locale sea es-CL.
+const browser = await chromium.launch({ headless: !headed, args: [`--lang=${locale}`] });
 const context = await browser.newContext({
   viewport,
   deviceScaleFactor: config.escala ?? 2,
   isMobile: perfil === 'movil',
   hasTouch: perfil === 'movil',
-  locale: config.locale ?? 'es-CL',
-  timezoneId: config.timezone ?? 'America/Santiago',
+  locale,
+  timezoneId: timezone,
   colorScheme: config.tema ?? 'light',
   recordVideo: { dir: salida, size: viewport },
 });
 
 const page = await context.newPage();
+
+// Marcas de tiempo (reloj del sistema, ms). `t0` es cuando nace la página, que es
+// cuando Playwright empieza a grabar: sirve de referencia aproximada (unos 0,3 s de
+// error). Para precisión de fotograma, config.sincronia pinta un marcador negro al
+// inicio que montar.sh ubica con blackdetect (y que después se recorta con --desde).
+const marcas = [];
+const t0 = Date.now();
+let escenaAbierta = null;
 
 // Redirección de hosts (config.redirigir = { 'localhost:9099': '127.0.0.1:9098' }).
 // Sirve cuando un servicio local del proyecto (por ejemplo un emulador de Firebase)
@@ -73,29 +123,29 @@ for (const [desde, hacia] of Object.entries(config.redirigir ?? {})) {
 }
 
 // Cursor visible: sin esto el video muestra cambios sin causa aparente.
-await page.addInitScript(() => {
+await page.addInitScript((p) => {
   const pintar = () => {
     if (document.getElementById('__cursor_demo')) return;
     const c = document.createElement('div');
     c.id = '__cursor_demo';
     c.style.cssText = [
       'position:fixed', 'left:0', 'top:0', 'width:22px', 'height:22px',
-      'border-radius:50%', 'background:rgba(123,45,142,.28)',
-      'border:2px solid rgba(123,45,142,.85)', 'box-shadow:0 2px 8px rgba(0,0,0,.25)',
+      'border-radius:50%', `background:${p.cursor}`,
+      `border:2px solid ${p.borde}`, 'box-shadow:0 2px 8px rgba(0,0,0,.25)',
       'pointer-events:none', 'z-index:2147483647',
       'transform:translate(-50%,-50%)', 'transition:width .12s,height .12s,background .12s',
     ].join(';');
     document.documentElement.appendChild(c);
     window.__moverCursor = (x, y) => { c.style.left = x + 'px'; c.style.top = y + 'px'; };
     window.__pulsoCursor = () => {
-      c.style.width = '34px'; c.style.height = '34px'; c.style.background = 'rgba(171,189,7,.45)';
-      setTimeout(() => { c.style.width = '22px'; c.style.height = '22px'; c.style.background = 'rgba(123,45,142,.28)'; }, 180);
+      c.style.width = '34px'; c.style.height = '34px'; c.style.background = p.pulso;
+      setTimeout(() => { c.style.width = '22px'; c.style.height = '22px'; c.style.background = p.cursor; }, 180);
     };
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', pintar);
   else pintar();
   window.addEventListener('load', pintar);
-});
+}, pinturas);
 
 let pos = { x: viewport.width / 2, y: viewport.height / 2 };
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -189,25 +239,26 @@ const u = {
   /**
    * Rótulo sobreimpreso para nombrar lo que se está mostrando.
    *
-   * La duración por defecto se calcula por tiempo de lectura (no un fijo de
-   * 2,6 s): un texto de 12 palabras necesita más pantalla que uno de 3.
-   * Antes de este cambio (feedback repetido del usuario, pedido en varias
-   * sesiones: "los captions... desaparecen muy rápido", "debe ser parte de
-   * la skill") el default fijo dejaba textos largos ilegibles en un video a
-   * velocidad normal. Fórmula: ~420 ms/palabra, piso 2600 ms, techo 6000 ms
-   * (un caption no debe eternizarse si el guion se equivocó de texto).
+   * La duración por defecto se calcula por tiempo de lectura EN EL VIDEO FINAL:
+   * ~420 ms por palabra, piso 2600 ms y techo 6000 ms (un caption no debe
+   * eternizarse si el guion se equivocó de texto), multiplicado por
+   * config.velocidad para que la aceleración del montaje no lo deje ilegible.
+   * `ms` fuerza una duración en crudo y no se multiplica.
+   *
+   * `posicion`: 'inferior' (por defecto) o 'superior'. Súbelo cuando tape el remate
+   * de la pantalla o una barra fija de la app.
    */
   async rotulo(texto, { ms, posicion = 'inferior' } = {}) {
     const palabras = texto.trim().split(/\s+/).filter(Boolean).length;
-    const duracion = ms ?? Math.min(6000, Math.max(2600, palabras * 420));
-    await page.evaluate(([texto, posicion]) => {
+    const duracion = ms ?? Math.round(Math.min(6000, Math.max(2600, palabras * 420)) * velocidad);
+    await page.evaluate(([texto, posicion, fuente]) => {
       const d = document.createElement('div');
       d.className = '__rotulo_demo';
-      const abajo = posicion === 'inferior';
+      const abajo = posicion !== 'superior';
       d.style.cssText = [
         'position:fixed', 'left:50%', abajo ? 'bottom:42px' : 'top:42px', 'transform:translateX(-50%)',
-        'background:rgba(20,10,25,.88)', 'color:#fff', 'padding:12px 22px', 'border-radius:10px',
-        'font:600 17px/1.35 Montserrat,system-ui,sans-serif', 'letter-spacing:.2px',
+        'background:rgba(20,20,24,.88)', 'color:#fff', 'padding:12px 22px', 'border-radius:10px',
+        `font:600 17px/1.35 ${fuente}`, 'letter-spacing:.2px',
         'max-width:78%', 'text-align:center', 'z-index:2147483646',
         'opacity:0', 'transition:opacity .35s', 'pointer-events:none',
         'box-shadow:0 8px 28px rgba(0,0,0,.3)',
@@ -215,8 +266,11 @@ const u = {
       d.textContent = texto;
       document.documentElement.appendChild(d);
       requestAnimationFrame(() => { d.style.opacity = '1'; });
-    }, [texto, posicion]);
+    }, [texto, posicion, pinturas.fuente]);
+    const marca = { tipo: 'rotulo', texto, posicion, inicio: Date.now(), fin: null };
+    marcas.push(marca);
     await dormir(duracion);
+    marca.fin = Date.now();
     await page.evaluate(() => {
       document.querySelectorAll('.__rotulo_demo').forEach((d) => {
         d.style.opacity = '0';
@@ -230,20 +284,22 @@ const u = {
    * queda FIJO en pantalla (arriba, discreto) hasta el próximo `u.escena(...)`
    * o `u.escena(null)` para quitarlo. Sirve para responder en todo momento
    * "¿qué estoy viendo?" cuando el demo tiene más de un escenario (ej. "Caso
-   * A: cambio el mismo día" vs "Caso B: cambio al día siguiente") — un
-   * `rotulo` puntual no alcanza porque desaparece antes de que termine la
-   * escena completa.
+   * A: cambio el mismo día" vs "Caso B: cambio al día siguiente"). Un `rotulo`
+   * puntual no alcanza porque desaparece antes de que termine la escena completa.
    */
   async escena(texto) {
-    await page.evaluate((texto) => {
+    if (escenaAbierta) escenaAbierta.fin = Date.now();
+    escenaAbierta = texto ? { tipo: 'escena', texto, inicio: Date.now(), fin: null } : null;
+    if (escenaAbierta) marcas.push(escenaAbierta);
+    await page.evaluate(([texto, fondo, fuente]) => {
       document.querySelectorAll('.__escena_demo').forEach((d) => d.remove());
       if (!texto) return;
       const d = document.createElement('div');
       d.className = '__escena_demo';
       d.style.cssText = [
         'position:fixed', 'left:20px', 'top:20px',
-        'background:rgba(123,45,142,.92)', 'color:#fff', 'padding:8px 16px', 'border-radius:8px',
-        'font:700 14px/1.3 Montserrat,system-ui,sans-serif', 'letter-spacing:.3px',
+        `background:${fondo}`, 'color:#fff', 'padding:8px 16px', 'border-radius:8px',
+        `font:700 14px/1.3 ${fuente}`, 'letter-spacing:.3px',
         'text-transform:uppercase', 'max-width:60%', 'z-index:2147483645',
         'opacity:0', 'transition:opacity .35s', 'pointer-events:none',
         'box-shadow:0 6px 18px rgba(0,0,0,.28)',
@@ -251,7 +307,7 @@ const u = {
       d.textContent = texto;
       document.documentElement.appendChild(d);
       requestAnimationFrame(() => { d.style.opacity = '1'; });
-    }, texto);
+    }, [texto, pinturas.escena, pinturas.fuente]);
     await dormir(300);
   },
 };
@@ -263,18 +319,38 @@ async function puntoDe(destino) {
   return { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2 };
 }
 
+/** Pantalla negra de sincronía: montar.sh la ubica con blackdetect. */
+async function marcadorNegro(ms = 1200) {
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.id = '__sincronia_demo';
+    d.style.cssText = 'position:fixed;inset:0;background:#000;z-index:2147483647';
+    document.documentElement.appendChild(d);
+  });
+  await dormir(150); // que el negro alcance a pintarse antes de tomar la hora
+  const m = { tipo: 'marcador', inicio: Date.now(), fin: null };
+  await dormir(ms);
+  m.fin = Date.now();
+  marcas.push(m);
+  await page.evaluate(() => document.getElementById('__sincronia_demo')?.remove());
+}
+
 let error = null;
 try {
   if (config.url) {
     await page.goto(config.url, { waitUntil: 'networkidle' });
     await dormir(1200);
   }
+  if (config.sincronia) await marcadorNegro();
   await guion(page, u);
   await dormir(900); // cola: evita que el video corte en seco
 } catch (e) {
   error = e;
   console.error('El guion falló:', e.message);
 }
+const tFin = Date.now();
+if (escenaAbierta) escenaAbierta.fin = tFin;
+for (const m of marcas) m.fin ??= tFin;
 
 await context.close();
 await browser.close();
@@ -292,5 +368,8 @@ if (webm) {
   const destino = path.join(salida, `${nombre}-${perfil}.webm`);
   renameSync(webm, destino);
   console.log(destino);
+  const archivoMarcas = path.join(salida, `${nombre}-${perfil}-marcas.json`);
+  writeFileSync(archivoMarcas, JSON.stringify({ nombre, perfil, velocidad, t0, video: path.basename(destino), marcas }, null, 2));
+  console.log(archivoMarcas);
 }
 process.exit(error ? 1 : 0);
