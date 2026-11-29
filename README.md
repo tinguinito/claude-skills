@@ -179,6 +179,26 @@ auto. Dos reglas que trae, las dos medidas:
 
 ---
 
+## `gemelo/`: tu criterio de decisión, inyectado en cada sesión
+
+No es una skill sino una maquinaria para Claude Code: captura **cómo decides** en cada sesión
+(`/registrar-estilo`), lo destila en un perfil corto (`/estilo-global`) y un hook lo inyecta al
+inicio de cada sesión, para que el agente decida como tú en lo conocido y te pregunte solo en lo
+nuevo o irreversible. Trae también `/cerrar-sesion` y `/documentar-sesion`, y hooks que encolan las
+sesiones sin registrar y avisan cuando el contexto crece.
+
+Cada persona construye el suyo: arranca con un corpus **vacío**. Se instala aparte, porque toca
+`settings.json`:
+
+```bash
+cd gemelo && ./install.sh --dry-run   # muestra lo que haría
+./install.sh                           # enlaza comandos, agente y hooks, con respaldo previo
+```
+
+Detalle, arquitectura y fundamento en [gemelo/README.md](gemelo/README.md).
+
+---
+
 ## Instalación
 
 ```bash

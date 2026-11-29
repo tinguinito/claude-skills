@@ -1,0 +1,5 @@
+pkill -f x
+sudo pkill --full x
+ls; pkill -f x
+pkill node
+echo pkill -f
