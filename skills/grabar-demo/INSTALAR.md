@@ -14,24 +14,33 @@ idéntico cuando la app cambia.
 
 ## Instalación
 
-```bash
-# 1. Descomprimir donde Claude Code busca las skills
-mkdir -p ~/.claude/skills
-unzip grabar-demo.zip -d ~/.claude/skills/
+La skill se instala con el `instalar.sh` de la raíz del repo, que la enlaza en los asistentes
+que encuentre en la máquina (Claude Code, Copilot CLI, Gemini CLI, Codex CLI y los
+compatibles con el formato antigravity):
 
-# 2. Instalar Playwright y su navegador (dentro de la carpeta de la skill)
-cd ~/.claude/skills/grabar-demo
+```bash
+git clone <url-del-repo> claude-skills
+cd claude-skills
+bash instalar.sh            # detecta los asistentes, pregunta y crea los symlinks
+
+# Playwright y su navegador, dentro de la carpeta de la skill
+cd skills/grabar-demo
 npm install
 npx playwright install chromium
 ```
 
-Listo. En la próxima sesión de Claude Code aparece como `/grabar-demo`, y también se puede
-usar a mano con los scripts.
+Con symlinks (lo normal), editar la skill en el repo la actualiza en todos los asistentes.
+`bash instalar.sh --copiar` deja una copia independiente, que hay que reinstalar después de
+cada `git pull`. `bash instalar.sh --verificar` muestra el estado sin tocar nada.
+
+En la próxima sesión del asistente aparece como `/grabar-demo`, y también se puede usar a mano
+con los scripts.
 
 ## Probar que quedó bien
 
 ```bash
-cd /tmp
+SKILL="$PWD"   # la carpeta skills/grabar-demo del repo
+cd "$(mktemp -d)"
 cat > prueba.mjs <<'EOF'
 export const config = { nombre: 'prueba', url: 'https://example.com', perfil: 'escritorio' };
 export default async function guion(page, u) {
@@ -39,20 +48,20 @@ export default async function guion(page, u) {
   await u.scroll(300);
 }
 EOF
-node ~/.claude/skills/grabar-demo/scripts/grabar.mjs prueba.mjs --salida /tmp/grabaciones
-~/.claude/skills/grabar-demo/scripts/montar.sh --in /tmp/grabaciones/prueba-escritorio.webm \
-  --out /tmp/prueba.mp4
-open /tmp/prueba.mp4
+node "$SKILL/scripts/grabar.mjs" prueba.mjs --salida grabaciones
+"$SKILL/scripts/montar.sh" --in grabaciones/prueba-escritorio.webm --out prueba.mp4 --titulo 'Prueba'
+open prueba.mp4   # en Linux: xdg-open prueba.mp4
 ```
 
-Si el archivo se reproduce y termina con el logo de cierre, está todo en su lugar.
+Si el archivo se reproduce, abre con la placa "Prueba" y termina con el logo de cierre (si
+pusiste uno en `assets/`), está todo en su lugar.
 
 ## Cómo se usa en el día a día
 
 1. Se escribe un guion en el repo del proyecto (`demos/<nombre>.mjs`), copiando
    `scripts/guion.ejemplo.mjs`.
-2. Se graba: `node ~/.claude/skills/grabar-demo/scripts/grabar.mjs demos/<nombre>.mjs --salida grabaciones`
-3. Se monta con `scripts/montar.sh` (logos, recorte, velocidad).
+2. Se graba: `node <carpeta de la skill>/scripts/grabar.mjs demos/<nombre>.mjs --salida grabaciones`
+3. Se monta con `scripts/montar.sh` (placa de título, logos, recorte, velocidad).
 4. Si lleva música, se verifica la pista con `scripts/verificar-audio.sh` **antes** de
    montarla con `scripts/musicalizar.sh`.
 
@@ -70,5 +79,13 @@ El detalle completo, las utilidades del guion y las reglas del formato están en
 
 ## Personalizar la marca
 
-El logo de cierre se busca en `assets/logo-cierre.png`. Pon ahí el tuyo, o pásalo con
-archivo o se pasa `--logo-cierre /ruta/al/logo.png` en cada montaje.
+Por defecto la skill es neutra: cursor y título de escena en gris oscuro, fuente del sistema
+y título de placa en `#222222`. Tu identidad va en la carpeta `assets/`, que no se publica en
+git:
+
+- `assets/logo-cierre.png`: el logo de la placa final. También se puede pasar en cada
+  montaje con `--logo-cierre /ruta/al/logo.png`, o quitar con `--sin-cierre`.
+- `assets/marca.json`: colores y fuente de lo que dibuja el grabador, por ejemplo
+  `{ "color": "#1F2937", "acento": "#60A5FA", "fuente": "Inter" }`.
+- `assets/marca.conf`: color y fuente de la placa de título, en sintaxis de bash, por
+  ejemplo `COLOR_TIT="#1F2937"` y `FUENTE="$HOME/Library/Fonts/MiFuente-SemiBold.ttf"`.
