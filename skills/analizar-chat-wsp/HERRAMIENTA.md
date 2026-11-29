@@ -1,4 +1,4 @@
-# wsp-dossier — export de WhatsApp → dossier legible, sin API ni costo
+# wsp-dossier: export de WhatsApp → dossier legible, sin API ni costo
 
 Resuelve el ciclo manual que hay que repetir cada vez que hace falta analizar un
 chat de WhatsApp con audios: exportar → transcribir cada nota de voz a mano en Notas de
@@ -11,10 +11,12 @@ Toma el `.zip` que produce WhatsApp (*Exportar chat → Adjuntar archivos*) y es
 
 - La conversación completa linealizada por fecha.
 - **Cada nota de voz reemplazada por su transcripción inline**, en el lugar exacto donde
-  fue enviada — así el hilo se lee de corrido, sin saltar entre archivos.
+  fue enviada, así el hilo se lee de corrido, sin saltar entre archivos.
 - Las imágenes listadas con su ruta absoluta, para que el agente las lea con el tool
   `Read` (ver "Por qué las imágenes no las procesa el script").
-- Un resumen de cabecera: participantes, conteo por tipo de adjunto, rango de fechas.
+- Los links pegados en el chat, en una sección propia, para abrirlos uno por uno (el
+  script no los abre).
+- Un resumen de cabecera: participantes, conteo por tipo de adjunto, links, rango de fechas.
 
 ## Requisitos (instalación única)
 
@@ -39,8 +41,10 @@ sherpa-onnx y dos modelos). Ver "Separación de hablantes" más abajo.
 ## Uso
 
 ```bash
-python3 herramientas/wsp-dossier/wsp_dossier.py "~/Downloads/WhatsApp Chat - Nombre.zip"
+python3 wsp_dossier.py "~/Downloads/WhatsApp Chat - Nombre.zip"
 ```
+
+(desde la carpeta de la skill, o con su ruta completa).
 
 Imprime la ruta del `.md` generado. Opciones útiles:
 
@@ -48,18 +52,23 @@ Imprime la ruta del `.md` generado. Opciones útiles:
 |---|---|
 | `-o RUTA.md` | dónde escribir el dossier (default: junto al zip) |
 | `--sin-audio` | solo texto y listado de adjuntos, sin transcribir (rápido, para hojear) |
-| `-m medium` | modelo más liviano si el largo va lento |
+| `-m medium` | modelo más liviano si el largo va lento. Hay que descargarlo antes (`ggml-medium.bin` en `~/.cache/whisper-models/`); si falta, el script se detiene y muestra el `curl` para bajarlo |
 | `-l en` | idioma del audio distinto del español |
 | `--json X.json` | además, volcar los mensajes estructurados |
 
-Acepta también una **carpeta ya extraída** en vez del zip.
+Acepta también una **carpeta ya extraída** en vez del zip, y un **video, GIF o audio
+suelto**: mide el volumen y, según eso, lo transcribe o saca la rejilla de fotogramas, con
+el mismo criterio que usa dentro del chat (ver "Los videos MUDOS" más abajo).
 
 ## Decisiones de diseño (y su por qué)
 
-**Transcripción local, no API.** `whisper.cpp` con `large-v3-turbo-q5_0` (547 MB) corre por defecto: comparado el 17/08/2026 contra `large-v3-q5_0` en 35 audios reales de WhatsApp, el turbo resultó igual o mejor (el large pierde puntuación y garblea notas de voz comprimidas). Para audio largo y limpio (reuniones) usar `--modelo large-v3-q5_0` (ya descargado). El default
-sobre Metal en Apple Silicon. Medido con un chat real: **9 audios en 68
-segundos**. Costo $0 y —lo que decide el asunto— el contenido privado de clientes y
-socios **nunca sale del Mac**. Se evaluó el free tier de Gemini: es gratis, pero implica
+**Transcripción local, no API.** `whisper.cpp` con `large-v3-turbo-q5_0` (547 MB) corre por
+defecto: comparado el 17/08/2026 contra `large-v3-q5_0` en 35 audios reales de WhatsApp, el
+turbo resultó igual o mejor (el large pierde puntuación y garblea notas de voz comprimidas).
+Para audio largo y limpio (reuniones) usar `--modelo large-v3-q5_0`, después de descargarlo
+(ver Requisitos). El modelo por defecto corre sobre Metal en Apple Silicon. Medido con un chat
+real: **9 audios en 68 segundos**. Costo $0 y, lo que decide el asunto, el contenido privado
+de clientes y socios **nunca sale del Mac**. Se evaluó el free tier de Gemini: es gratis, pero implica
 subir audio ajeno a un tercero y aceptar rate limits; no compensa.
 
 **Por qué las imágenes no las procesa el script.** El agente (Claude) tiene visión
@@ -97,12 +106,16 @@ meses. El costo de mantención tiende a cero.
   bug que se estaba investigando quedó transcrito como *"CC por Antarctica Films Argentina"*.
   Una grabación de pantalla muda suele ser **la mejor evidencia del chat**, porque muestra el
   error tal como ocurrió.
+- **Los links no se abren, se listan.** El script los junta en la sección "Links" con quién
+  los mandó y cuándo. Abrirlos es trabajo del agente, y no es opcional: un link suele ser el
+  documento, la publicación o el sitio del que habla el chat, y declarar algo "sin identificar"
+  sin haberlo abierto deja errores que después corrige el usuario.
 - **Los documentos no se leen, se listan con su ruta absoluta** en una sección propia, igual que
   las imágenes. El agente abre PDF, docx y planillas de forma nativa: interpretarlos en el script
   sería reimplementar lo que ya sabe hacer. Una cotización adjunta suele traer el dato duro que el
   texto del chat no dice.
 - Formatos de export soportados: **iOS** (`[DD-MM-YY, HH:MM:SS] Autor:`) y **Android**
-  (`DD/MM/YYYY, HH:MM - Autor:`). El detectado se declara en la cabecera del dossier —
+  (`DD/MM/YYYY, HH:MM - Autor:`). El detectado se declara en la cabecera del dossier:
   si dice `desconocido`, el parseo falló y hay que revisar el `.txt`.
 - El export de WhatsApp **trunca los chats muy largos**; es límite de WhatsApp, no del
   script.
