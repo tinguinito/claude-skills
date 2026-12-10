@@ -135,3 +135,24 @@ próxima sesión no re-deriva el desglose del disco desde cero.
 
 Y cuando el usuario diga "eso no lo toques", agrégalo a `~/.optimizar-disco.conf`, no solo lo
 recuerdes en la conversación: ahí sobrevive a la sesión.
+
+## Herramientas para la persona usuaria (doble clic, sin terminal)
+
+En `herramientas/` hay dos archivos `.command` pensados para dejarlos en el Escritorio de quien
+usa el Mac. Se ejecutan con doble clic y hablan en lenguaje simple. Ninguno borra de forma
+permanente: uno solo mueve archivos y el otro manda a la Papelera lo que la persona marca.
+
+- **`Ordenar Descargas por fecha y tipo.command`**: mueve lo suelto de Descargas a carpetas por
+  fecha de descarga (los últimos 3 meses uno por uno, y lo anterior por tramos de antigüedad) y,
+  dentro de cada fecha, por tipo (Documentos, Planillas, Imágenes, Videos y audio, Instaladores y
+  comprimidos, Carpetas, Otros). No renombra ni borra. Deja un registro en
+  `~/Library/Logs/OrdenarDescargas/` y se deshace con `--deshacer`.
+- **`Revisar archivos antiguos de Documentos.command`**: arma un reporte HTML de los archivos sin
+  modificar hace más de 2 años (más pesados primero, resumen por año y por carpeta), y si la
+  persona quiere, le muestra una lista para marcar cuáles mandar a la Papelera, con confirmación.
+  Excluye la carpeta `Personal y trámites` y no abre el contenido de ningún archivo.
+
+Cómo entregarlos: cópialos al Escritorio con permiso de ejecución (`chmod +x`). La primera vez
+macOS puede pedir permiso a Terminal para acceder a Descargas, Documentos o controlar Finder.
+Probados con carpetas sintéticas; los diálogos y el envío a la Papelera usan AppleScript y
+conviene probarlos una vez con la persona delante.
